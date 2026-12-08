@@ -6,7 +6,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -19,30 +19,18 @@ jobs:
           sudo apt-get install -y python3 python-is-python3 libssl-dev zlib1g-dev \
             libelf-dev libgmp3-dev make xz-utils
 
-      - name: Download PS3 SDK (ps3dev release)
+      - name: Download PS3 SDK (ps3dev nightly)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p sdk && cd sdk
-          gh release list --repo ps3dev/ps3dev --limit 5 || true
-          gh release download --repo ps3dev/ps3dev --pattern '*ubuntu*' --pattern '*linux*' || \
-            gh release download --repo ps3dev/ps3dev
-          ls -l
-
-      - name: Unpack SDK
-        run: |
-          sudo mkdir -p /opt/ps3unpack
-          cd sdk
-          for f in *.tar.gz *.tgz; do [ -f "$f" ] && sudo tar -xzf "$f" -C /opt/ps3unpack || true; done
-          for f in *.tar.xz; do [ -f "$f" ] && sudo tar -xJf "$f" -C /opt/ps3unpack || true; done
-          for f in *.tar.bz2; do [ -f "$f" ] && sudo tar -xjf "$f" -C /opt/ps3unpack || true; done
-          for f in *.zip; do [ -f "$f" ] && sudo unzip -q -o "$f" -d /opt/ps3unpack || true; done
-          GCC=$(sudo find /opt/ps3unpack -type f -name ppu-gcc | head -1)
-          test -n "$GCC" || { echo "ppu-gcc not found in release"; sudo find /opt/ps3unpack | head -50; exit 1; }
-          PS3DEV=$(dirname "$(dirname "$(dirname "$GCC")")")
-          echo "PS3DEV=$PS3DEV" >> "$GITHUB_ENV"
-          echo "PSL1GHT=$PS3DEV" >> "$GITHUB_ENV"
-          sudo chmod -R a+rX "$PS3DEV"
+          URL=$(gh api repos/ps3dev/ps3dev/releases \
+            --jq 'map(select(.draft | not)) | sort_by(.published_at) | reverse | .[0].assets[] | select(.name == "ps3dev-linux-X64.tar.gz") | .browser_download_url')
+          echo "SDK URL: $URL"
+          test -n "$URL" || { gh api repos/ps3dev/ps3dev/releases --jq '.[0:3][] | [.tag_name, ([.assets[].name] | join(","))] | @tsv'; exit 1; }
+          curl -sL "$URL" | tar xz -C "$GITHUB_WORKSPACE"
+          echo "PS3DEV=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          ls "$GITHUB_WORKSPACE/ps3dev"
 
       - name: Build
         working-directory: proj
@@ -52,4 +40,5 @@ jobs:
         with:
           name: gta6_ps3_pkg
           path: proj/build/gta6_ps3.pkg
+          
           
